@@ -5,6 +5,7 @@
     android:background="#121212">
 
     <LinearLayout
+        android:id="@+id/mainBrowserLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
@@ -139,8 +140,10 @@
         android:id="@+id/tabSwitcherOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#EE121216"
+        android:background="#F5121216"
+        android:clickable="true"
         android:elevation="20dp"
+        android:focusable="false"
         android:orientation="vertical"
         android:padding="24dp"
         android:visibility="gone">
@@ -157,6 +160,7 @@
                 style="@style/TvToolbarButton"
                 android:layout_width="wrap_content"
                 android:layout_height="44dp"
+                android:nextFocusDown="@id/rvTabs"
                 android:paddingHorizontal="18dp"
                 android:text="+ Nueva pestaña"
                 android:textStyle="bold" />
@@ -167,6 +171,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="44dp"
                 android:layout_marginStart="12dp"
+                android:nextFocusDown="@id/rvTabs"
                 android:paddingHorizontal="16dp"
                 android:text="Cerrar todas" />
 
@@ -180,6 +185,7 @@
                 style="@style/TvToolbarButton"
                 android:layout_width="wrap_content"
                 android:layout_height="44dp"
+                android:nextFocusDown="@id/rvTabs"
                 android:paddingHorizontal="16dp"
                 android:text="Volver (Atrás)" />
         </LinearLayout>
@@ -189,7 +195,8 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:clipToPadding="false" />
+            android:clipToPadding="false"
+            android:descendantFocusability="afterDescendants" />
 
     </LinearLayout>
 

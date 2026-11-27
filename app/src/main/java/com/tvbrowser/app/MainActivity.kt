@@ -35,6 +35,7 @@ import kotlin.math.min
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var mainBrowserLayout: LinearLayout
     private lateinit var webViewContainer: FrameLayout
     private lateinit var urlInput: EditText
     private lateinit var progressBar: ProgressBar
@@ -76,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        mainBrowserLayout = findViewById(R.id.mainBrowserLayout)
         webViewContainer = findViewById(R.id.webViewContainer)
         urlInput = findViewById(R.id.urlInput)
         progressBar = findViewById(R.id.progressBar)
@@ -214,12 +216,32 @@ class MainActivity : AppCompatActivity() {
         captureCurrentTabPreview()
         tabsAdapter.notifyDataSetChanged()
         cursorView.visibility = View.GONE
+
+        // Bloquear foco en el navegador de fondo para que el D-Pad NO se escape detrás del modal
+        mainBrowserLayout.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        mainBrowserLayout.visibility = View.INVISIBLE
+
         tabSwitcherOverlay.visibility = View.VISIBLE
-        btnNewTab.requestFocus()
+        tabSwitcherOverlay.bringToFront()
+
+        // Enfocar directamente la cuadrícula o el botón "+ Nueva pestaña"
+        rvTabs.post {
+            val targetHolder = rvTabs.findViewHolderForAdapterPosition(activeTabIndex)
+            if (targetHolder != null) {
+                targetHolder.itemView.requestFocus()
+            } else {
+                btnNewTab.requestFocus()
+            }
+        }
     }
 
     private fun closeTabSwitcher() {
         tabSwitcherOverlay.visibility = View.GONE
+
+        // Restaurar foco y visibilidad del navegador principal
+        mainBrowserLayout.visibility = View.VISIBLE
+        mainBrowserLayout.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+
         activeWebView?.requestFocus()
         updateCursorVisibility()
     }
@@ -278,7 +300,6 @@ class MainActivity : AppCompatActivity() {
     private fun switchToTab(index: Int) {
         if (index !in tabs.indices) return
 
-        // Pausar pestaña anterior si existe
         if (activeTabIndex in tabs.indices && activeTabIndex != index) {
             tabs[activeTabIndex].webView.onPause()
         }
@@ -291,7 +312,9 @@ class MainActivity : AppCompatActivity() {
         webViewContainer.addView(selectedTab.webView)
 
         selectedTab.webView.onResume()
-        selectedTab.webView.requestFocus()
+        if (tabSwitcherOverlay.visibility != View.VISIBLE) {
+            selectedTab.webView.requestFocus()
+        }
 
         urlInput.setText(selectedTab.url)
         progressBar.visibility = View.GONE
@@ -325,6 +348,17 @@ class MainActivity : AppCompatActivity() {
 
         updateTabCounterBadge()
         tabsAdapter.notifyDataSetChanged()
+
+        // Mantener el foco dentro del selector tras cerrar una pestaña
+        rvTabs.post {
+            val focusIdx = min(index, tabs.size - 1)
+            val holder = rvTabs.findViewHolderForAdapterPosition(focusIdx)
+            if (holder != null) {
+                holder.itemView.requestFocus()
+            } else {
+                btnNewTab.requestFocus()
+            }
+        }
     }
 
     private fun closeAllTabsAndOpenNew() {
@@ -357,7 +391,6 @@ class MainActivity : AppCompatActivity() {
         settings.displayZoomControls = false
         settings.mediaPlaybackRequiresUserGesture = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        // Permitir abrir enlaces con target="_blank" en una nueva pestaña
         settings.setSupportMultipleWindows(true)
         settings.javaScriptCanOpenWindowsAutomatically = true
 
@@ -410,7 +443,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Soporte para enlaces que abren ventana/pestaña nueva (target="_blank")
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
@@ -433,8 +465,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 customView = view
                 customViewCallback = callback
-                topBar.visibility = View.GONE
-                webViewContainer.visibility = View.GONE
+                mainBrowserLayout.visibility = View.GONE
                 cursorView.visibility = View.GONE
                 fullscreenContainer.visibility = View.VISIBLE
                 fullscreenContainer.addView(view)
@@ -453,8 +484,7 @@ class MainActivity : AppCompatActivity() {
         customView = null
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
-        topBar.visibility = View.VISIBLE
-        webViewContainer.visibility = View.VISIBLE
+        mainBrowserLayout.visibility = View.VISIBLE
         updateCursorVisibility()
     }
 
@@ -503,12 +533,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Si el selector de pestañas está abierto, dejar que el D-Pad navegue libremente solo dentro del selector
+        if (tabSwitcherOverlay.visibility == View.VISIBLE) {
+            cursorView.visibility = View.GONE
+            if (currentFocus == null || !isViewInside(currentFocus, tabSwitcherOverlay)) {
+                btnNewTab.requestFocus()
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         val wv = activeWebView
         if (cursorModeEnabled &&
             wv != null &&
             wv.hasFocus() &&
-            customView == null &&
-            tabSwitcherOverlay.visibility != View.VISIBLE
+            customView == null
         ) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 when (event.keyCode) {
@@ -551,6 +589,15 @@ class MainActivity : AppCompatActivity() {
         val handled = super.dispatchKeyEvent(event)
         updateCursorVisibility()
         return handled
+    }
+
+    private fun isViewInside(child: View?, parent: ViewGroup): Boolean {
+        var current = child?.parent
+        while (current != null) {
+            if (current === parent) return true
+            current = current.parent
+        }
+        return false
     }
 
     private fun simulateWebViewClick(wv: WebView, x: Float, y: Float) {

@@ -52,6 +52,12 @@ class TabsAdapter(
         )
         holder.txtTitle.setTextColor(if (isActive) Color.parseColor("#60A5FA") else Color.WHITE)
 
+        // Permitir seleccionar tocando toda la tarjeta con el D-Pad o el botón "Abrir"
+        holder.cardContainer.setOnClickListener {
+            val idx = holder.bindingAdapterPosition
+            if (idx != RecyclerView.NO_POSITION) onTabSelected(idx)
+        }
+
         holder.btnSelect.setOnClickListener {
             val idx = holder.bindingAdapterPosition
             if (idx != RecyclerView.NO_POSITION) onTabSelected(idx)
