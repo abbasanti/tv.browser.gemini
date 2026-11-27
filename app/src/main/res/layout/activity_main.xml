@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121212">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- Barra de navegación optimizada para control remoto TV -->
+        <LinearLayout
+            android:id="@+id/topBar"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:background="#1E1E24"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <Button
+                android:id="@+id/btnBack"
+                style="@style/TvToolbarButton"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:text="◀" />
+
+            <Button
+                android:id="@+id/btnForward"
+                style="@style/TvToolbarButton"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:text="▶" />
+
+            <Button
+                android:id="@+id/btnReload"
+                style="@style/TvToolbarButton"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:text="↻" />
+
+            <Button
+                android:id="@+id/btnHome"
+                style="@style/TvToolbarButton"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:text="⌂" />
+
+            <EditText
+                android:id="@+id/urlInput"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/url_box_bg"
+                android:hint="Escribe una URL o búsqueda..."
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#9E9EA7"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnGo"
+                style="@style/TvToolbarButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:paddingHorizontal="12dp"
+                android:text="Ir" />
+
+            <Button
+                android:id="@+id/btnCursorMode"
+                style="@style/TvToolbarButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:paddingHorizontal="10dp"
+                android:text="Puntero: ON" />
+
+            <Button
+                android:id="@+id/btnDesktopMode"
+                style="@style/TvToolbarButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:paddingHorizontal="10dp"
+                android:text="PC: ON" />
+
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:max="100"
+            android:progressTint="#3B82F6"
+            android:visibility="gone" />
+
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:focusable="true"
+            android:focusableInTouchMode="true" />
+
+    </LinearLayout>
+
+    <!-- Puntero virtual para navegar fácilmente con la cruceta del control de TV -->
+    <ImageView
+        android:id="@+id/cursorView"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:contentDescription="Puntero"
+        android:elevation="12dp"
+        android:src="@drawable/ic_cursor"
+        android:visibility="gone" />
+
+    <!-- Contenedor para videos en pantalla completa -->
+    <FrameLayout
+        android:id="@+id/fullscreenContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+
+</FrameLayout>
