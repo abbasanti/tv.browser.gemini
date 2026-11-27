@@ -1,17 +1,16 @@
-# Navegador Web para Android TV (con compilación automática de APK en GitHub)
+# Navegador Web para Android TV (Multi-pestañas + APK en GitHub)
 
-Este proyecto contiene un navegador web nativo en Kotlin optimizado para **Android TV** y **Google TV**, ya configurado con **GitHub Actions** para generar el archivo `.apk` automáticamente en la nube sin instalar Android Studio.
+Navegador web nativo en Kotlin optimizado para **Android TV** y **Google TV**, con gestión de múltiples pestañas estilo Chrome para Android y compilación automática en **GitHub Actions**.
 
-## Características para Android TV
-- **Compatible con el Launcher de Android TV (`LEANBACK_LAUNCHER`)**: aparece directamente en la pantalla principal de tu TV y trae su propio banner (`tv_banner.xml`).
-- **Puntero Virtual integrado**: mové el cursor en pantalla usando las flechas (cruceta) del control remoto de la TV y hacé clic con el botón `OK` / `Centro`. Al llegar al borde superior, sube automáticamente a la barra de direcciones.
-- **Modo Escritorio (`PC: ON/OFF`)**: permite alternar entre versión escritorio y móvil con un botón.
-- **Video en pantalla completa**: soporte nativo para reproducir videos web en pantalla completa y volver atrás con el botón `Back` del control.
+## Características principales
+- **Gestor de pestañas estilo Chrome Android (`[ 1 ]`)**:
+  - Botón contador de pestañas en la barra superior que abre una cuadrícula con tarjetas y vista previa de cada página abierta.
+  - Botones para abrir **`+ Nueva pestaña`**, cerrar una pestaña individual (**`✕`**) o **`Cerrar todas`**.
+  - Soporte automático para enlaces externos que abren pestañas nuevas (`target="_blank"`).
+- **Compatible con Android TV (`LEANBACK_LAUNCHER`)**: banner de inicio y navegación completa con control remoto.
+- **Puntero Virtual integrado (`Puntero: ON/OFF`)**: mové el cursor con la cruceta del control y hacé clic con `OK`.
+- **Modo Escritorio (`PC: ON/OFF`)** y reproducción de video en pantalla completa.
 
 ## Cómo generar el `.apk` en GitHub
-1. Creá un nuevo repositorio en [GitHub](https://github.com/new) (público o privado).
-2. Descomprimí este `.zip` y subí **todos los archivos** (incluyendo la carpeta oculta `.github/workflows/build-apk.yml`) a la rama `main` del repositorio.
-3. En GitHub, entrá a la pestaña **Actions** de tu repositorio.
-4. Vas a ver ejecutándose el flujo **"Compilar APK Android TV"** (tarda unos 2-3 minutos).
-5. Cuando termine con tilde verde, entrá a esa ejecución, bajá hasta la sección **Artifacts** y descargá **`android-tv-browser-apk`**.
-6. Descomprimí el archivo descargado para obtener `app-debug.apk` e instalalo en tu Android TV (por ejemplo, usando la app *Send Files to TV* o un pendrive USB).
+1. Subí todos los archivos de este `.zip` (incluyendo `.github/workflows/build-apk.yml`) a la rama `main` de tu repositorio.
+2. Entrá a la pestaña **Actions** y descargá el artefacto **`android-tv-browser-apk`** cuando finalice el workflow.

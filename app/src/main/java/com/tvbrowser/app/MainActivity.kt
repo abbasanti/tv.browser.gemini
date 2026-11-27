@@ -2,12 +2,15 @@ package com.tvbrowser.app
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Bundle
+import android.os.Message
 import android.os.SystemClock
 import android.util.Patterns
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -25,12 +28,14 @@ import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.max
 import kotlin.math.min
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private lateinit var webViewContainer: FrameLayout
     private lateinit var urlInput: EditText
     private lateinit var progressBar: ProgressBar
     private lateinit var topBar: LinearLayout
@@ -38,6 +43,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cursorView: ImageView
     private lateinit var btnCursorMode: Button
     private lateinit var btnDesktopMode: Button
+    private lateinit var btnTabsCount: Button
+
+    // Selector de pestañas estilo Chrome Android
+    private lateinit var tabSwitcherOverlay: LinearLayout
+    private lateinit var rvTabs: RecyclerView
+    private lateinit var btnNewTab: Button
+    private lateinit var btnCloseAllTabs: Button
+    private lateinit var btnCloseSwitcher: Button
+    private lateinit var tabsAdapter: TabsAdapter
+
+    private val tabs = mutableListOf<TabItem>()
+    private var activeTabIndex = -1
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -52,12 +69,14 @@ class MainActivity : AppCompatActivity() {
     private val desktopUserAgent =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private val activeWebView: WebView?
+        get() = if (activeTabIndex in tabs.indices) tabs[activeTabIndex].webView else null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        webView = findViewById(R.id.webView)
+        webViewContainer = findViewById(R.id.webViewContainer)
         urlInput = findViewById(R.id.urlInput)
         progressBar = findViewById(R.id.progressBar)
         topBar = findViewById(R.id.topBar)
@@ -65,6 +84,13 @@ class MainActivity : AppCompatActivity() {
         cursorView = findViewById(R.id.cursorView)
         btnCursorMode = findViewById(R.id.btnCursorMode)
         btnDesktopMode = findViewById(R.id.btnDesktopMode)
+        btnTabsCount = findViewById(R.id.btnTabsCount)
+
+        tabSwitcherOverlay = findViewById(R.id.tabSwitcherOverlay)
+        rvTabs = findViewById(R.id.rvTabs)
+        btnNewTab = findViewById(R.id.btnNewTab)
+        btnCloseAllTabs = findViewById(R.id.btnCloseAllTabs)
+        btnCloseSwitcher = findViewById(R.id.btnCloseSwitcher)
 
         val btnBack: Button = findViewById(R.id.btnBack)
         val btnForward: Button = findViewById(R.id.btnForward)
@@ -72,18 +98,18 @@ class MainActivity : AppCompatActivity() {
         val btnHome: Button = findViewById(R.id.btnHome)
         val btnGo: Button = findViewById(R.id.btnGo)
 
-        setupWebView()
+        setupTabSwitcher()
 
         btnBack.setOnClickListener {
-            if (webView.canGoBack()) webView.goBack()
+            activeWebView?.let { if (it.canGoBack()) it.goBack() }
         }
 
         btnForward.setOnClickListener {
-            if (webView.canGoForward()) webView.goForward()
+            activeWebView?.let { if (it.canGoForward()) it.goForward() }
         }
 
         btnReload.setOnClickListener {
-            webView.reload()
+            activeWebView?.reload()
         }
 
         btnHome.setOnClickListener {
@@ -95,17 +121,38 @@ class MainActivity : AppCompatActivity() {
             hideKeyboard()
         }
 
+        btnTabsCount.setOnClickListener {
+            openTabSwitcher()
+        }
+
+        btnNewTab.setOnClickListener {
+            createNewTab(defaultHomeUrl, switchTo = true)
+            closeTabSwitcher()
+        }
+
+        btnCloseAllTabs.setOnClickListener {
+            closeAllTabsAndOpenNew()
+        }
+
+        btnCloseSwitcher.setOnClickListener {
+            closeTabSwitcher()
+        }
+
         btnCursorMode.setOnClickListener {
             cursorModeEnabled = !cursorModeEnabled
             updateCursorVisibility()
-            val status = if (cursorModeEnabled) "Puntero virtual ACTIVADO (usa cruceta + OK)" else "Puntero virtual DESACTIVADO (scroll directo)"
+            val status = if (cursorModeEnabled) {
+                "Puntero virtual ACTIVADO (cruceta + OK)"
+            } else {
+                "Puntero virtual DESACTIVADO (scroll directo)"
+            }
             Toast.makeText(this, status, Toast.LENGTH_SHORT).show()
         }
 
         btnDesktopMode.setOnClickListener {
             desktopModeEnabled = !desktopModeEnabled
-            applyUserAgent()
-            webView.reload()
+            tabs.forEach { applyUserAgent(it.webView) }
+            activeWebView?.reload()
             btnDesktopMode.text = if (desktopModeEnabled) "PC: ON" else "PC: OFF"
         }
 
@@ -116,7 +163,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 loadUrlOrSearch(urlInput.text.toString())
                 hideKeyboard()
-                webView.requestFocus()
+                activeWebView?.requestFocus()
                 true
             } else {
                 false
@@ -125,29 +172,182 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (customView != null) {
-                    exitFullscreen()
-                } else if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                when {
+                    customView != null -> exitFullscreen()
+                    tabSwitcherOverlay.visibility == View.VISIBLE -> closeTabSwitcher()
+                    activeWebView?.canGoBack() == true -> activeWebView?.goBack()
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
                 }
             }
         })
 
-        webView.post {
-            cursorX = webView.width / 2f
-            cursorY = webView.height / 2f
+        webViewContainer.post {
+            cursorX = webViewContainer.width / 2f
+            cursorY = webViewContainer.height / 2f
             updateCursorVisibility()
         }
 
-        loadUrlOrSearch(defaultHomeUrl)
+        // Abrir la primera pestaña al iniciar
+        createNewTab(defaultHomeUrl, switchTo = true)
+    }
+
+    private fun setupTabSwitcher() {
+        tabsAdapter = TabsAdapter(
+            tabs = tabs,
+            getActiveIndex = { activeTabIndex },
+            onTabSelected = { index ->
+                switchToTab(index)
+                closeTabSwitcher()
+            },
+            onTabClosed = { index ->
+                closeTab(index)
+            }
+        )
+        rvTabs.layoutManager = GridLayoutManager(this, 3)
+        rvTabs.adapter = tabsAdapter
+    }
+
+    private fun openTabSwitcher() {
+        captureCurrentTabPreview()
+        tabsAdapter.notifyDataSetChanged()
+        cursorView.visibility = View.GONE
+        tabSwitcherOverlay.visibility = View.VISIBLE
+        btnNewTab.requestFocus()
+    }
+
+    private fun closeTabSwitcher() {
+        tabSwitcherOverlay.visibility = View.GONE
+        activeWebView?.requestFocus()
+        updateCursorVisibility()
+    }
+
+    private fun captureCurrentTabPreview() {
+        if (activeTabIndex !in tabs.indices) return
+        val tab = tabs[activeTabIndex]
+        val wv = tab.webView
+        if (wv.width <= 0 || wv.height <= 0) return
+        try {
+            val scale = 0.25f
+            val bmpWidth = max(1, (wv.width * scale).toInt())
+            val bmpHeight = max(1, (wv.height * scale).toInt())
+            val bitmap = Bitmap.createBitmap(bmpWidth, bmpHeight, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale, scale)
+            wv.draw(canvas)
+            tab.preview?.recycle()
+            tab.preview = bitmap
+        } catch (_: Exception) {
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        val settings = webView.settings
+    private fun createNewTab(initialUrl: String?, switchTo: Boolean = true): TabItem {
+        val wv = WebView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        val tabItem = TabItem(
+            webView = wv,
+            title = "Nueva pestaña",
+            url = initialUrl ?: defaultHomeUrl
+        )
+
+        configureWebView(tabItem)
+        tabs.add(tabItem)
+        updateTabCounterBadge()
+
+        val newIndex = tabs.size - 1
+        if (switchTo) {
+            switchToTab(newIndex)
+        }
+
+        if (!initialUrl.isNullOrBlank()) {
+            loadUrlOrSearchInTab(tabItem, initialUrl)
+        }
+        return tabItem
+    }
+
+    private fun switchToTab(index: Int) {
+        if (index !in tabs.indices) return
+
+        // Pausar pestaña anterior si existe
+        if (activeTabIndex in tabs.indices && activeTabIndex != index) {
+            tabs[activeTabIndex].webView.onPause()
+        }
+
+        activeTabIndex = index
+        val selectedTab = tabs[index]
+
+        webViewContainer.removeAllViews()
+        (selectedTab.webView.parent as? ViewGroup)?.removeView(selectedTab.webView)
+        webViewContainer.addView(selectedTab.webView)
+
+        selectedTab.webView.onResume()
+        selectedTab.webView.requestFocus()
+
+        urlInput.setText(selectedTab.url)
+        progressBar.visibility = View.GONE
+        updateTabCounterBadge()
+        updateCursorVisibility()
+    }
+
+    private fun closeTab(index: Int) {
+        if (index !in tabs.indices) return
+
+        val removedTab = tabs.removeAt(index)
+        removedTab.preview?.recycle()
+        webViewContainer.removeView(removedTab.webView)
+        removedTab.webView.stopLoading()
+        removedTab.webView.destroy()
+
+        if (tabs.isEmpty()) {
+            activeTabIndex = -1
+            createNewTab(defaultHomeUrl, switchTo = true)
+            closeTabSwitcher()
+            return
+        }
+
+        if (index == activeTabIndex) {
+            val nextIndex = min(index, tabs.size - 1)
+            activeTabIndex = -1
+            switchToTab(nextIndex)
+        } else if (index < activeTabIndex) {
+            activeTabIndex -= 1
+        }
+
+        updateTabCounterBadge()
+        tabsAdapter.notifyDataSetChanged()
+    }
+
+    private fun closeAllTabsAndOpenNew() {
+        tabs.forEach { tab ->
+            tab.preview?.recycle()
+            tab.webView.stopLoading()
+            tab.webView.destroy()
+        }
+        tabs.clear()
+        webViewContainer.removeAllViews()
+        activeTabIndex = -1
+        createNewTab(defaultHomeUrl, switchTo = true)
+        closeTabSwitcher()
+    }
+
+    private fun updateTabCounterBadge() {
+        btnTabsCount.text = "[ ${tabs.size} ]"
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView(tabItem: TabItem) {
+        val wv = tabItem.webView
+        val settings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
@@ -157,36 +357,73 @@ class MainActivity : AppCompatActivity() {
         settings.displayZoomControls = false
         settings.mediaPlaybackRequiresUserGesture = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        // Permitir abrir enlaces con target="_blank" en una nueva pestaña
+        settings.setSupportMultipleWindows(true)
+        settings.javaScriptCanOpenWindowsAutomatically = true
 
-        applyUserAgent()
+        applyUserAgent(wv)
 
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
 
-        webView.webViewClient = object : WebViewClient() {
+        wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 return false
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                progressBar.visibility = View.VISIBLE
-                if (!urlInput.hasFocus() && url != null) {
-                    urlInput.setText(url)
+                if (url != null) tabItem.url = url
+                if (activeWebView == wv) {
+                    progressBar.visibility = View.VISIBLE
+                    if (!urlInput.hasFocus() && url != null) {
+                        urlInput.setText(url)
+                    }
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                progressBar.visibility = View.GONE
-                if (!urlInput.hasFocus() && url != null) {
-                    urlInput.setText(url)
+                if (url != null) tabItem.url = url
+                val pageTitle = view?.title
+                if (!pageTitle.isNullOrBlank()) {
+                    tabItem.title = pageTitle
+                }
+                if (activeWebView == wv) {
+                    progressBar.visibility = View.GONE
+                    if (!urlInput.hasFocus() && url != null) {
+                        urlInput.setText(url)
+                    }
                 }
             }
         }
 
-        webView.webChromeClient = object : WebChromeClient() {
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                if (!title.isNullOrBlank()) {
+                    tabItem.title = title
+                }
+            }
+
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                progressBar.progress = newProgress
-                progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
+                if (activeWebView == wv) {
+                    progressBar.progress = newProgress
+                    progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
+                }
+            }
+
+            // Soporte para enlaces que abren ventana/pestaña nueva (target="_blank")
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                captureCurrentTabPreview()
+                val newTab = createNewTab(initialUrl = null, switchTo = true)
+                val transport = resultMsg?.obj as? WebView.WebViewTransport
+                transport?.webView = newTab.webView
+                resultMsg?.sendToTarget()
+                Toast.makeText(this@MainActivity, "Nueva pestaña abierta", Toast.LENGTH_SHORT).show()
+                return true
             }
 
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -197,7 +434,7 @@ class MainActivity : AppCompatActivity() {
                 customView = view
                 customViewCallback = callback
                 topBar.visibility = View.GONE
-                webView.visibility = View.GONE
+                webViewContainer.visibility = View.GONE
                 cursorView.visibility = View.GONE
                 fullscreenContainer.visibility = View.VISIBLE
                 fullscreenContainer.addView(view)
@@ -217,12 +454,12 @@ class MainActivity : AppCompatActivity() {
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         topBar.visibility = View.VISIBLE
-        webView.visibility = View.VISIBLE
+        webViewContainer.visibility = View.VISIBLE
         updateCursorVisibility()
     }
 
-    private fun applyUserAgent() {
-        webView.settings.userAgentString = if (desktopModeEnabled) {
+    private fun applyUserAgent(wv: WebView) {
+        wv.settings.userAgentString = if (desktopModeEnabled) {
             desktopUserAgent
         } else {
             WebSettings.getDefaultUserAgent(this)
@@ -230,6 +467,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadUrlOrSearch(rawInput: String) {
+        val currentTab = if (activeTabIndex in tabs.indices) tabs[activeTabIndex] else return
+        loadUrlOrSearchInTab(currentTab, rawInput)
+    }
+
+    private fun loadUrlOrSearchInTab(tabItem: TabItem, rawInput: String) {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return
 
@@ -238,11 +480,18 @@ class MainActivity : AppCompatActivity() {
             Patterns.WEB_URL.matcher(trimmed).matches() && !trimmed.contains(" ") -> "https://$trimmed"
             else -> "https://www.google.com/search?q=${trimmed.replace(" ", "+")}"
         }
-        webView.loadUrl(finalUrl)
+        tabItem.url = finalUrl
+        tabItem.webView.loadUrl(finalUrl)
     }
 
     private fun updateCursorVisibility() {
-        if (cursorModeEnabled && webView.hasFocus() && customView == null) {
+        val wv = activeWebView
+        if (cursorModeEnabled &&
+            wv != null &&
+            wv.hasFocus() &&
+            customView == null &&
+            tabSwitcherOverlay.visibility != View.VISIBLE
+        ) {
             cursorView.visibility = View.VISIBLE
             cursorView.x = cursorX
             cursorView.y = cursorY + topBar.height
@@ -254,25 +503,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (cursorModeEnabled && webView.hasFocus() && customView == null) {
+        val wv = activeWebView
+        if (cursorModeEnabled &&
+            wv != null &&
+            wv.hasFocus() &&
+            customView == null &&
+            tabSwitcherOverlay.visibility != View.VISIBLE
+        ) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         if (cursorY <= 15f) {
-                            // Subir a la barra superior si el puntero llega al borde superior
                             cursorView.visibility = View.GONE
                             urlInput.requestFocus()
                             return true
                         }
                         cursorY = max(0f, cursorY - cursorStep)
-                        if (cursorY < 60f) webView.scrollBy(0, -120)
+                        if (cursorY < 60f) wv.scrollBy(0, -120)
                         updateCursorVisibility()
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        val maxY = max(0f, (webView.height - cursorView.height).toFloat())
+                        val maxY = max(0f, (webViewContainer.height - cursorView.height).toFloat())
                         cursorY = min(maxY, cursorY + cursorStep)
-                        if (cursorY > maxY - 60f) webView.scrollBy(0, 120)
+                        if (cursorY > maxY - 60f) wv.scrollBy(0, 120)
                         updateCursorVisibility()
                         return true
                     }
@@ -282,13 +536,13 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        val maxX = max(0f, (webView.width - cursorView.width).toFloat())
+                        val maxX = max(0f, (webViewContainer.width - cursorView.width).toFloat())
                         cursorX = min(maxX, cursorX + cursorStep)
                         updateCursorVisibility()
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        simulateWebViewClick(cursorX + 8f, cursorY + 8f)
+                        simulateWebViewClick(wv, cursorX + 8f, cursorY + 8f)
                         return true
                     }
                 }
@@ -299,13 +553,13 @@ class MainActivity : AppCompatActivity() {
         return handled
     }
 
-    private fun simulateWebViewClick(x: Float, y: Float) {
+    private fun simulateWebViewClick(wv: WebView, x: Float, y: Float) {
         val downTime = SystemClock.uptimeMillis()
         val eventTime = SystemClock.uptimeMillis() + 40
         val downEvent = MotionEvent.obtain(downTime, eventTime, MotionEvent.ACTION_DOWN, x, y, 0)
         val upEvent = MotionEvent.obtain(downTime, eventTime + 40, MotionEvent.ACTION_UP, x, y, 0)
-        webView.dispatchTouchEvent(downEvent)
-        webView.dispatchTouchEvent(upEvent)
+        wv.dispatchTouchEvent(downEvent)
+        wv.dispatchTouchEvent(upEvent)
         downEvent.recycle()
         upEvent.recycle()
     }
